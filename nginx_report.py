@@ -267,9 +267,25 @@ def main():
     if not files:
         sys.exit("ERROR: no log files found (looked in %s/%s)" % (args.log_dir, args.log_glob))
 
+    unreadable = [f for f in files if not os.access(f, os.R_OK)]
+    if unreadable:
+        print("WARNING: no permission to read: %s" % ", ".join(unreadable), file=sys.stderr)
+        files = [f for f in files if f not in unreadable]
+        if not files:
+            sys.exit("ERROR: none of the log files are readable by user '%s'. "
+                     "Run the script with sudo / from root's crontab." % os.environ.get("USER", "?"))
+
+    # Check the output folder BEFORE spending time parsing logs.
+    try:
+        os.makedirs(args.out_dir, exist_ok=True)
+    except OSError as e:
+        sys.exit("ERROR: cannot create output folder %s (%s). Use --out-dir or fix its owner." % (
+            args.out_dir, e.strerror))
+    if not os.access(args.out_dir, os.W_OK):
+        sys.exit("ERROR: no permission to write to %s. Use --out-dir or fix its owner." % args.out_dir)
+
     stats, endpoints, public_endpoints, api_keys, symbols = build_report(files, day, args)
 
-    os.makedirs(args.out_dir, exist_ok=True)
     out_path = os.path.join(args.out_dir, day.isoformat() + ".csv")
     write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbols)
 
