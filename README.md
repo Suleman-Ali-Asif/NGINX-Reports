@@ -36,20 +36,27 @@ cat reports/2026-10-24.csv
 
 ## Install on the server
 
+Reports are written to `/home/cpa-api/report/nginx/<YYYY-MM-DD>.csv` (change `DEFAULT_OUT_DIR` in the script or pass `--out-dir`).
+
 ```bash
-sudo git clone https://github.com/<you>/<repo>.git /opt/nginx-report
-sudo mkdir -p /var/reports/nginx
+git clone https://github.com/<you>/<repo>.git /home/cpa-api/code/NGINX-Reports
+mkdir -p /home/cpa-api/report/nginx            # as cpa-api, so you own the folder
 
-# manual run for a day you know has traffic
-sudo python3 /opt/nginx-report/nginx_report.py --date 2026-10-24 --out-dir /var/reports/nginx
+# nginx logs are only readable by root, so run with sudo
+sudo python3 /home/cpa-api/code/NGINX-Reports/nginx_report.py
 ```
 
-## Cron (every day at 00:15)
+## Cron (every day at 02:00, after logrotate)
 
-`sudo crontab -e`, then add:
-
+```bash
+(sudo crontab -l 2>/dev/null; echo "0 2 * * * /usr/bin/python3 /home/cpa-api/code/NGINX-Reports/nginx_report.py >> /var/log/nginx-report.log 2>&1") | sudo crontab -
+sudo crontab -l    # verify
 ```
-15 0 * * * /usr/bin/python3 /opt/nginx-report/nginx_report.py --out-dir /var/reports/nginx >> /var/log/nginx-report.log 2>&1
+
+## Download a report (run on your own computer)
+
+```bash
+scp cpa-api@<server-ip>:/home/cpa-api/report/nginx/2026-11-10.csv ~/Downloads/
 ```
 
 ## Options
@@ -59,7 +66,7 @@ sudo python3 /opt/nginx-report/nginx_report.py --date 2026-10-24 --out-dir /var/
 | `--date YYYY-MM-DD` | report on a specific day (default: yesterday) |
 | `--log-dir` / `--log-glob` | where the logs are (default `/var/log/nginx`, `access.log*`, `.gz` files included) |
 | `--log-file PATH` | read exactly this file (repeatable) |
-| `--out-dir` | where the CSV goes (default `./reports`) |
+| `--out-dir` | where the CSV goes (default `/home/cpa-api/report/nginx`) |
 | `--with-host` | prefix endpoints with the domain, e.g. `api.commoditypriceapi.com/v2/rates/latest` |
 | `--api-key-field N` | read the API key from the Nth quoted log field (for keys sent in the `x-api-key` header, see below) |
 | `--include-static` | also count `.js`, `.css`, images and fonts as endpoints |

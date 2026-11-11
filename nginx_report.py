@@ -3,7 +3,7 @@
 Daily NGINX access-log report for commoditypriceapi.com.
 
 Reads the nginx access logs, keeps only the lines from one day (yesterday by
-default) and writes one CSV named after that day, e.g. reports/2026-10-24.csv.
+default) and writes one CSV named after that day, e.g. /home/cpa-api/report/nginx/2026-10-24.csv.
 
 The CSV is a stack of small two-column tables separated by blank lines:
 
@@ -17,7 +17,7 @@ The CSV is a stack of small two-column tables separated by blank lines:
 Only the Python 3 standard library is used, so nothing needs to be installed.
 
 Examples:
-  python3 nginx_report.py                                  # yesterday, /var/log/nginx -> ./reports
+  python3 nginx_report.py                                  # yesterday, /var/log/nginx -> /home/cpa-api/report/nginx
   python3 nginx_report.py --date 2026-10-24                # a specific day
   python3 nginx_report.py --log-file sample/access.log --date 2026-10-24
 """
@@ -36,6 +36,9 @@ from urllib.parse import parse_qs, unquote, urlsplit
 # ---------------------------------------------------------------------------
 # Settings you may want to tweak
 # ---------------------------------------------------------------------------
+
+# Where the daily CSVs are written: <DEFAULT_OUT_DIR>/<YYYY-MM-DD>.csv
+DEFAULT_OUT_DIR = "/home/cpa-api/report/nginx"
 
 # Public API endpoints as documented on https://commoditypriceapi.com/docs.
 # v2 and v3 are the same, except /rates/intraday which only exists in v3.
@@ -90,8 +93,8 @@ def parse_args():
     p.add_argument("--log-glob", default="access.log*", help="Which files in --log-dir to read (default: access.log*).")
     p.add_argument("--log-file", action="append",
                    help="Read this exact file instead of --log-dir (can be given several times).")
-    p.add_argument("--out-dir", default=os.path.join(os.path.dirname(os.path.abspath(__file__)), "reports"),
-                   help="Where to write the CSV (default: ./reports next to this script).")
+    p.add_argument("--out-dir", default=DEFAULT_OUT_DIR,
+                   help="Where to write the CSV (default: %s)." % DEFAULT_OUT_DIR)
     p.add_argument("--api-key-field", type=int,
                    help="If your nginx log_format logs the x-api-key header, its position among the quoted "
                         "fields after the status code (1 = referer, 2 = host, 3 = user agent, 4, 5, ...).")
