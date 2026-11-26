@@ -5,7 +5,7 @@ Daily NGINX access-log report for commoditypriceapi.com.
 Reads the nginx access logs, keeps only the lines from one day (yesterday by
 default) and writes one CSV named after that day, e.g. /home/cpa-api/report/nginx/2026-10-24.csv.
 
-The CSV is a stack of small two-column tables separated by blank lines:
+The CSV is a stack of small tables separated by blank lines:
 
   REPORT DATE            2026-10-24
   SUMMARY                ...
@@ -13,6 +13,8 @@ The CSV is a stack of small two-column tables separated by blank lines:
   API KEY                Requests
   SYMBOL                 Requests
   ENDPOINT (ALL)         Hits      <- everything that was hit, website pages included
+  IP                     Requests, API Requests, API Keys   <- IPs using the most keys first
+  IP, API KEY, ENDPOINT  Hits      <- API traffic only: who used which key on which endpoint
 
 Only the Python 3 standard library is used, so nothing needs to be installed.
 
@@ -29,7 +31,7 @@ import gzip
 import os
 import re
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta
 from urllib.parse import parse_qs, unquote, urlsplit
 
@@ -83,6 +85,9 @@ LINE_RE = re.compile(
 QUOTED_RE = re.compile(r'"([^"]*)"')
 
 # /v2/rates/latest/XAU -> endpoint "/v2/rates/latest/{symbol}", symbol "XAU"
+# Shown in the API KEY column for API requests that carried no key.
+NO_KEY = "(no key)"
+
 LATEST_SYMBOL_RE = re.compile(r"^(/v\d+/rates/latest)/([^/]+)$", re.IGNORECASE)
 
 
@@ -98,6 +103,10 @@ def parse_args():
     p.add_argument("--api-key-field", type=int,
                    help="If your nginx log_format logs the x-api-key header, its position among the quoted "
                         "fields after the status code (1 = referer, 2 = host, 3 = user agent, 4, 5, ...).")
+    p.add_argument("--ip-field", type=int,
+                   help="If nginx sits behind a proxy / Cloudflare, the first field of every line is the proxy, "
+                        "not the visitor. Give the position of the quoted field that holds the real client IP "
+                        "(e.g. \"$http_x_forwarded_for\"), counted the same way as --api-key-field.")
     p.add_argument("--include-static", action="store_true",
                    help="Also count static files (.js, .css, images, fonts...) as endpoints.")
     p.add_argument("--with-host", action="store_true",
@@ -138,6 +147,15 @@ def extract_api_key(query, extra_fields, api_key_field):
     return None
 
 
+def extract_ip(remote_addr, extra_fields, ip_field):
+    if ip_field and len(extra_fields) >= ip_field:
+        # X-Forwarded-For can be "client, proxy1, proxy2" -> the client is the first one.
+        v = extra_fields[ip_field - 1].split(",")[0].strip()
+        if v and v != "-":
+            return v
+    return remote_addr
+
+
 def extract_symbols(query):
     symbols = []
     for name, values in query.items():
@@ -157,6 +175,10 @@ def build_report(files, day, args):
     api_keys = Counter()
     symbols = Counter()
     stats = Counter()
+    ip_requests = Counter()       # ip -> all requests
+    ip_api_requests = Counter()   # ip -> requests to public API endpoints
+    ip_keys = defaultdict(set)    # ip -> API keys it used
+    ip_detail = Counter()         # (ip, api key, endpoint) -> hits, API traffic only
 
     for path in files:
         try:
@@ -218,7 +240,25 @@ def build_report(files, day, args):
                 for sym in path_symbols + extract_symbols(query):
                     symbols[sym] += 1
 
-    return stats, endpoints, public_endpoints, api_keys, symbols
+                ip = extract_ip(m.group("ip"), extra, args.ip_field)
+                ip_requests[ip] += 1
+                if public:
+                    ip_api_requests[ip] += 1
+                if key:
+                    ip_keys[ip].add(key)
+                if key or public:  # website page views would only bury the API traffic
+                    ip_detail[(ip, key or NO_KEY, endpoint)] += 1
+
+    # IPs using the most API keys first (the free-trial abuse signal), then the busiest.
+    ip_order = sorted(ip_requests, key=lambda ip: (-len(ip_keys[ip]), -ip_requests[ip], ip))
+    ip_rank = {ip: i for i, ip in enumerate(ip_order)}
+    ips = {
+        "summary": [(ip, ip_requests[ip], ip_api_requests[ip], len(ip_keys[ip])) for ip in ip_order],
+        "detail": [(ip, key, endpoint, hits) for (ip, key, endpoint), hits in sorted(
+            ip_detail.items(), key=lambda kv: (ip_rank[kv[0][0]], kv[0][1], -kv[1], kv[0][2]))],
+        "multi_key": sum(1 for keys in ip_keys.values() if len(keys) > 1),
+    }
+    return stats, endpoints, public_endpoints, api_keys, symbols, ips
 
 
 def ranked(counter):
@@ -226,9 +266,9 @@ def ranked(counter):
     return sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))
 
 
-def write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbols):
+def write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbols, ips):
     sections = [
-        ("SUMMARY", "", [
+        (["SUMMARY"], [
             ("Total requests", stats["requests"]),
             ("Public API requests", stats["api_requests"]),
             ("Requests with an API key", stats["with_key"]),
@@ -236,22 +276,26 @@ def write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbo
             ("Unique API keys", len(api_keys)),
             ("Unique symbols", len(symbols)),
             ("Unique endpoints (all)", len(endpoints)),
+            ("Unique IPs", len(ips["summary"])),
+            ("IPs using more than one API key", ips["multi_key"]),
         ]),
-        ("PUBLIC API ENDPOINT", "Hits", ranked(public_endpoints)),
-        ("API KEY", "Requests", ranked(api_keys)),
-        ("SYMBOL", "Requests", ranked(symbols)),
-        ("ENDPOINT (ALL)", "Hits", ranked(endpoints)),
+        (["PUBLIC API ENDPOINT", "Hits"], ranked(public_endpoints)),
+        (["API KEY", "Requests"], ranked(api_keys)),
+        (["SYMBOL", "Requests"], ranked(symbols)),
+        (["ENDPOINT (ALL)", "Hits"], ranked(endpoints)),
+        (["IP", "Requests", "API Requests", "API Keys"], ips["summary"]),
+        (["IP", "API KEY", "ENDPOINT", "Hits"], ips["detail"]),
     ]
 
     tmp_path = out_path + ".tmp"
     with open(tmp_path, "w", newline="", encoding="utf-8") as f:
         w = csv.writer(f, lineterminator="\n")
         w.writerow(["REPORT DATE", day.isoformat()])
-        for title, value_header, rows in sections:
+        for header, rows in sections:
             w.writerow([])
-            w.writerow([title, value_header] if value_header else [title])
+            w.writerow(header)
             if not rows:
-                w.writerow(["(none)", 0])
+                w.writerow(["(none)"] + [0] * (len(header) - 1))
             w.writerows(rows)
     os.replace(tmp_path, out_path)  # never leave a half-written CSV behind
 
@@ -287,10 +331,10 @@ def main():
     if not os.access(args.out_dir, os.W_OK):
         sys.exit("ERROR: no permission to write to %s. Use --out-dir or fix its owner." % args.out_dir)
 
-    stats, endpoints, public_endpoints, api_keys, symbols = build_report(files, day, args)
+    stats, endpoints, public_endpoints, api_keys, symbols, ips = build_report(files, day, args)
 
     out_path = os.path.join(args.out_dir, day.isoformat() + ".csv")
-    write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbols)
+    write_csv(out_path, day, stats, endpoints, public_endpoints, api_keys, symbols, ips)
 
     # Diagnostics go to the cron log, not the CSV.
     print("[%s] %s: %d files, %d lines, %d requests (%d API), %d static skipped, %d unparsable -> %s" % (

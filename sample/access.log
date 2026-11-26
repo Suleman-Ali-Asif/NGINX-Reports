@@ -11,5 +11,5 @@
 203.0.113.30 - - [24/Oct/2026:06:00:00 +0000] "GET /v3/rates/latest?apiKey=TEST-KEY-AAA&symbols=XAU,BRENTOIL-SPOT HTTP/1.1" 200 512 "-" "api.commoditypriceapi.com" "python-requests/2.31" "-" "-" "0.020"
 203.0.113.31 - - [24/Oct/2026:06:30:00 +0000] "GET /v3/rates/latest/xag?apiKey=TEST-KEY-CCC HTTP/1.1" 200 256 "-" "api.commoditypriceapi.com" "curl/8.0" "-" "-" "0.010"
 203.0.113.31 - - [24/Oct/2026:07:00:00 +0000] "GET /v3/rates/intraday?apiKey=TEST-KEY-CCC&symbols=XAU&interval=1h HTTP/1.1" 200 2048 "-" "api.commoditypriceapi.com" "curl/8.0" "-" "-" "0.040"
-203.0.113.32 - - [24/Oct/2026:08:00:00 +0000] "GET /v3/usage/?apiKey=TEST-KEY-AAA HTTP/1.1" 200 120 "-" "api.commoditypriceapi.com" "curl/8.0" "-" "-" "0.003"
+203.0.113.31 - - [24/Oct/2026:08:00:00 +0000] "GET /v3/usage/?apiKey=TEST-KEY-AAA HTTP/1.1" 200 120 "-" "api.commoditypriceapi.com" "curl/8.0" "-" "-" "0.003"
 203.0.113.25 - - [25/Oct/2026:00:00:01 +0000] "GET /v2/rates/latest?apiKey=NEXT-DAY-KEY&symbols=XAG HTTP/1.1" 200 300 "-" "api.commoditypriceapi.com" "curl/8.0" "-" "-" "0.010"
