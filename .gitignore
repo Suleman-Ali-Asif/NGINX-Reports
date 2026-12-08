@@ -1,6 +1,7 @@
 # Reports contain real API keys - never commit them
 reports/
 *.csv
+*.html
 *.tmp
 __pycache__/
 
