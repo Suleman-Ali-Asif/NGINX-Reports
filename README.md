@@ -31,7 +31,7 @@ Use `--top 500` for more or `--top 0` for everything (on a busy day that is 100,
 | MEDIUM | API key that never works | wrong, revoked, placeholder or out-of-quota key being hammered |
 | MEDIUM | one API key used from many IPs | shared or leaked key - or a cloud platform (Google Sheets, AWS Lambda) |
 | MEDIUM | one IP using several API keys | free-trial abuse - or a shared office / cloud IP |
-| MEDIUM | heavy API use without a key | key sent in a header nginx does not log (see below), or keyless calls being rejected |
+| MEDIUM | heavy API use without a key | keyless calls being rejected, an open endpoint, or a wrong `--api-key-field` |
 | MEDIUM | many 404s from one IP | path guessing / broken crawler |
 | MEDIUM | rate limited (429) IP | client hammering past its limit |
 | MEDIUM | 5xx on an endpoint | our side is failing |
@@ -94,7 +94,7 @@ scp 'cpa-api@<server-ip>:/home/cpa-api/report/nginx/2026-11-10.*' ~/Downloads/
 | `--no-html` | write only the CSV |
 | `--ua-field N` | position of the user agent among the quoted log fields (default 3) |
 | `--with-host` | prefix endpoints with the domain, e.g. `api.commoditypriceapi.com/v2/rates/latest` |
-| `--api-key-field N` | read the API key from the Nth quoted log field (for keys sent in the `x-api-key` header, see below) |
+| `--api-key-field N` | which quoted log field holds the `x-api-key` header (default 4, `0` = not logged, see below) |
 | `--ip-field N` | read the visitor's IP from the Nth quoted log field (only needed behind a proxy / Cloudflare, see below) |
 | `--include-static` | also count `.js`, `.css`, images and fonts as endpoints |
 
@@ -102,9 +102,12 @@ API key and symbol query-parameter names are set at the top of `nginx_report.py`
 
 ## API keys sent in the `x-api-key` header
 
-nginx does not log request headers by default, so keys sent in the header (instead of `?apiKey=`) are invisible.
-Add `"$http_x_api_key"` to the end of your `log_format` in `/etc/nginx/nginx.conf`, reload nginx (`sudo nginx -t && sudo systemctl reload nginx`),
-then pass `--api-key-field N`, where N counts the quoted fields after the status code (1 = referer, 2 = host, 3 = user agent, ...).
+Most clients send the key in the `x-api-key` header, not in `?apiKey=`. Our `log_format` logs that header as the 4th quoted
+field after the status code (`"referer" "host" "user agent" "x-api-key" ...`), and the script reads it from there by default
+(`DEFAULT_API_KEY_FIELD = 4`). A key in the URL wins if both are present.
+
+If the `log_format` changes, pass `--api-key-field N` with the new position (1 = referer, 2 = host, 3 = user agent, ...),
+or `--api-key-field 0` if the header is not logged at all.
 
 ## Real visitor IPs behind a proxy / Cloudflare
 

@@ -69,6 +69,10 @@ PUBLIC_ENDPOINTS = (
     + ["/v3/rates/intraday"]
 )
 
+# Where our nginx log_format puts the x-api-key header, counted among the quoted fields after the
+# status code: "referer" "host" "user agent" "x-api-key" ... -> 4. --api-key-field overrides, 0 = not logged.
+DEFAULT_API_KEY_FIELD = 4
+
 # Query-string parameter names that carry an API key (compared case-insensitively).
 API_KEY_PARAMS = {"apikey", "api_key", "api-key", "access_key"}
 
@@ -156,9 +160,10 @@ def parse_args():
     p.add_argument("--top", type=int, default=DEFAULT_TOP,
                    help="Rows shown per long table (default: %d, 0 = everything)." % DEFAULT_TOP)
     p.add_argument("--no-html", action="store_true", help="Write only the CSV.")
-    p.add_argument("--api-key-field", type=int,
-                   help="If your nginx log_format logs the x-api-key header, its position among the quoted "
-                        "fields after the status code (1 = referer, 2 = host, 3 = user agent, 4, 5, ...).")
+    p.add_argument("--api-key-field", type=int, default=DEFAULT_API_KEY_FIELD,
+                   help="Position of the logged x-api-key header among the quoted fields after the status code "
+                        "(1 = referer, 2 = host, 3 = user agent, 4, 5, ...). Default: %d. "
+                        "0 = the header is not logged, read keys from the URL only." % DEFAULT_API_KEY_FIELD)
     p.add_argument("--ip-field", type=int,
                    help="If nginx sits behind a proxy / Cloudflare, the first field of every line is the proxy, "
                         "not the visitor. Give the position of the quoted field that holds the real client IP "
@@ -482,7 +487,7 @@ def find_attention(d, endpoint_statuses, key_statuses):
     add("MEDIUM", "Heavy API use without a key", [
         (ip, c[NOKEY], "%s answered 2xx/3xx. %s | UA: %s" % (
             pct(c[NOKEY_OK], c[NOKEY]),
-            "The key is probably sent in a header nginx does not log (see README)." if c[NOKEY_OK] * 2 > c[NOKEY]
+            "Answered without any key: an open endpoint, or check --api-key-field (see README)." if c[NOKEY_OK] * 2 > c[NOKEY]
             else "Mostly rejected: someone calling the API without a valid key.", agent(ip)))
         for ip, c in d.ips.items() if c[NOKEY] >= ATTN_NOKEY_API])
 
@@ -526,7 +531,7 @@ def build_sections(d, top):
     summary = [
         ["Total requests", total, ""],
         ["Public API requests"] + share(stats["api_requests"]),
-        ["  ...with an API key in the URL"] + share(stats["api_requests"] - stats["api_without_key"]),
+        ["  ...with an API key"] + share(stats["api_requests"] - stats["api_without_key"]),
         ["  ...without a key"] + share(stats["api_without_key"]),
         ["Answered OK (2xx / 3xx)"] + share(status_sum(200, 400)),
         ["Client errors (4xx)"] + share(status_sum(400, 500)),
@@ -598,7 +603,7 @@ def build_sections(d, top):
          ["Hour", "Requests", "API requests", "4xx", "5xx", "Probes"], hours, None),
         ("PUBLIC API ENDPOINTS", "Every documented endpoint, with hits per HTTP status code. Failed = 4xx + 5xx.",
          public_header, public_rows, None),
-        ("API KEYS", "Keys seen in the URL. IPs = how many addresses used the key.",
+        ("API KEYS", "Keys sent in the URL or the x-api-key header. IPs = how many addresses used the key.",
          key_header, key_rows, key_more),
         ("IP ADDRESSES", "Busiest first, plus every IP named in NEEDS ATTENTION. "
                          "401/403, 404, 429, 5xx = answers that IP received.",
